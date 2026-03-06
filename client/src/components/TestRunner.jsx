@@ -102,15 +102,15 @@ export default function TestRunner() {
         <div className="space-y-4">
           <div>
             <p className="text-xs mb-2" style={{ color: '#6b7280' }}>一次性运行所有测试：</p>
-            <CodeBlock>cd /Users/xry/my-project/god4agent/client{'\n'}npm run test:run</CodeBlock>
+            <CodeBlock>cd client{'\n'}npm run test:run</CodeBlock>
           </div>
           <div>
             <p className="text-xs mb-2" style={{ color: '#6b7280' }}>监视模式（文件改动自动重跑）：</p>
-            <CodeBlock>cd /Users/xry/my-project/god4agent/client{'\n'}npm run test</CodeBlock>
+            <CodeBlock>cd client{'\n'}npm run test</CodeBlock>
           </div>
           <div>
             <p className="text-xs mb-2" style={{ color: '#6b7280' }}>打开 Vitest 浏览器 UI：</p>
-            <CodeBlock>cd /Users/xry/my-project/god4agent/client{'\n'}npm run test:ui</CodeBlock>
+            <CodeBlock>cd client{'\n'}npm run test:ui</CodeBlock>
           </div>
         </div>
       </div>

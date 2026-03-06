@@ -3,7 +3,7 @@
 ## 启动应用
 
 ```bash
-cd /Users/xry/my-project/god4agent
+cd /path/to/god4agent
 ./start.sh
 ```
 
