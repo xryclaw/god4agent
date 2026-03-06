@@ -3,12 +3,16 @@ import AgentList from './components/AgentList.jsx';
 import CronJobs from './components/CronJobs.jsx';
 import SkillManager from './components/SkillManager.jsx';
 import LogViewer from './components/LogViewer.jsx';
+import AgentCommunication from './components/AgentCommunication.jsx';
+import SystemControl from './components/SystemControl.jsx';
 
 const NAV_ITEMS = [
   { id: 'agents', label: 'Agents', icon: '🤖' },
+  { id: 'communication', label: '通信', icon: '💬' },
   { id: 'cron', label: 'Cron 任务', icon: '⏰' },
   { id: 'skills', label: '技能', icon: '🧩' },
   { id: 'logs', label: '日志', icon: '📋' },
+  { id: 'system', label: '系统', icon: '⚙️' },
 ];
 
 export default function App() {
@@ -108,9 +112,11 @@ export default function App() {
         {/* Main content */}
         <main className="flex-1 overflow-auto" style={{ background: '#0f1117' }}>
           {page === 'agents' && <AgentList />}
+          {page === 'communication' && <AgentCommunication />}
           {page === 'cron' && <CronJobs />}
           {page === 'skills' && <SkillManager />}
           {page === 'logs' && <LogViewer />}
+          {page === 'system' && <SystemControl />}
         </main>
       </div>
     </div>

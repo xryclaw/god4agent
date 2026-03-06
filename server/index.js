@@ -14,6 +14,15 @@ const CONFIG_FILE = path.join(OPENCLAW_DIR, 'openclaw.json');
 const SKILLS_DIR = path.join(OPENCLAW_DIR, 'skills');
 const WORKSPACE_SKILLS_DIR = path.join(OPENCLAW_DIR, 'workspace', 'skills');
 
+// Agent Communication Storage
+const MESSAGES_DIR = path.join(OPENCLAW_DIR, 'god4agent', 'messages');
+const RELATIONS_FILE = path.join(OPENCLAW_DIR, 'god4agent', 'relations.json');
+
+// Ensure directories exist
+if (!fs.existsSync(MESSAGES_DIR)) {
+  fs.mkdirSync(MESSAGES_DIR, { recursive: true });
+}
+
 app.use(cors());
 app.use(express.json());
 
@@ -536,7 +545,311 @@ app.get('/api/sessions', (req, res) => {
   }
 });
 
+// ─── Agent Communication ───────────────────────────────────────────────────
+
+// GET /api/messages - Get all messages (broadcasts and conversations)
+app.get('/api/messages', (req, res) => {
+  try {
+    const { agentId, type, limit = 50 } = req.query;
+    let messages = [];
+
+    if (fs.existsSync(MESSAGES_DIR)) {
+      const files = fs.readdirSync(MESSAGES_DIR)
+        .filter(f => f.endsWith('.json'))
+        .sort()
+        .reverse()
+        .slice(0, parseInt(limit));
+
+      for (const file of files) {
+        const msg = safeReadJSON(path.join(MESSAGES_DIR, file));
+        if (msg) {
+          if (agentId) {
+            // Filter messages relevant to this agent
+            if (msg.type === 'broadcast' ||
+                msg.from === agentId ||
+                msg.to === agentId ||
+                (msg.participants && msg.participants.includes(agentId))) {
+              messages.push(msg);
+            }
+          } else if (type) {
+            if (msg.type === type) messages.push(msg);
+          } else {
+            messages.push(msg);
+          }
+        }
+      }
+    }
+
+    res.json(messages);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/messages/broadcast - Send broadcast message
+app.post('/api/messages/broadcast', (req, res) => {
+  try {
+    const { from, content, priority = 'normal' } = req.body;
+    if (!from || !content) {
+      return res.status(400).json({ error: 'from and content required' });
+    }
+
+    const message = {
+      id: `broadcast_${Date.now()}_${from}`,
+      type: 'broadcast',
+      from,
+      content,
+      priority,
+      timestamp: new Date().toISOString(),
+      readBy: []
+    };
+
+    fs.writeFileSync(
+      path.join(MESSAGES_DIR, `${message.id}.json`),
+      JSON.stringify(message, null, 2)
+    );
+
+    res.json({ success: true, message });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/messages/direct - Send direct message
+app.post('/api/messages/direct', (req, res) => {
+  try {
+    const { from, to, content } = req.body;
+    if (!from || !to || !content) {
+      return res.status(400).json({ error: 'from, to, and content required' });
+    }
+
+    const message = {
+      id: `dm_${Date.now()}_${from}_${to}`,
+      type: 'direct',
+      from,
+      to,
+      content,
+      timestamp: new Date().toISOString(),
+      read: false
+    };
+
+    fs.writeFileSync(
+      path.join(MESSAGES_DIR, `${message.id}.json`),
+      JSON.stringify(message, null, 2)
+    );
+
+    // Update relations
+    updateAgentRelation(from, to, 'message');
+
+    res.json({ success: true, message });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/messages/:id/read - Mark message as read
+app.post('/api/messages/:id/read', (req, res) => {
+  try {
+    const filePath = path.join(MESSAGES_DIR, `${req.params.id}.json`);
+    const message = safeReadJSON(filePath);
+
+    if (!message) {
+      return res.status(404).json({ error: 'Message not found' });
+    }
+
+    const { agentId } = req.body;
+    if (message.type === 'broadcast' && agentId) {
+      if (!message.readBy.includes(agentId)) {
+        message.readBy.push(agentId);
+      }
+    } else {
+      message.read = true;
+    }
+
+    fs.writeFileSync(filePath, JSON.stringify(message, null, 2));
+    res.json({ success: true, message });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Agent Relations ───────────────────────────────────────────────────────
+
+function updateAgentRelation(from, to, interactionType) {
+  try {
+    const relations = safeReadJSON(RELATIONS_FILE) || {};
+
+    if (!relations[from]) relations[from] = {};
+    if (!relations[from][to]) {
+      relations[from][to] = {
+        interactions: 0,
+        lastInteraction: null,
+        type: 'colleague'
+      };
+    }
+
+    relations[from][to].interactions++;
+    relations[from][to].lastInteraction = new Date().toISOString();
+
+    // Symmetric relation
+    if (!relations[to]) relations[to] = {};
+    if (!relations[to][from]) {
+      relations[to][from] = {
+        interactions: 0,
+        lastInteraction: null,
+        type: 'colleague'
+      };
+    }
+
+    relations[to][from].interactions = relations[from][to].interactions;
+    relations[to][from].lastInteraction = relations[from][to].lastInteraction;
+
+    fs.writeFileSync(RELATIONS_FILE, JSON.stringify(relations, null, 2));
+  } catch (err) {
+    console.error('Failed to update relations:', err);
+  }
+}
+
+// GET /api/relations - Get agent relations graph
+app.get('/api/relations', (req, res) => {
+  try {
+    const relations = safeReadJSON(RELATIONS_FILE) || {};
+
+    // Convert to graph format
+    const nodes = new Set();
+    const edges = [];
+
+    for (const [from, targets] of Object.entries(relations)) {
+      nodes.add(from);
+      for (const [to, data] of Object.entries(targets)) {
+        nodes.add(to);
+        edges.push({
+          source: from,
+          target: to,
+          ...data
+        });
+      }
+    }
+
+    res.json({
+      nodes: Array.from(nodes).map(id => ({ id })),
+      edges
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/relations/:from/:to - Set relation type
+app.post('/api/relations/:from/:to', (req, res) => {
+  try {
+    const { type } = req.body;
+    const relations = safeReadJSON(RELATIONS_FILE) || {};
+
+    if (!relations[req.params.from]) relations[req.params.from] = {};
+    if (!relations[req.params.to]) relations[req.params.to] = {};
+
+    if (!relations[req.params.from][req.params.to]) {
+      relations[req.params.from][req.params.to] = { interactions: 0 };
+    }
+    if (!relations[req.params.to][req.params.from]) {
+      relations[req.params.to][req.params.from] = { interactions: 0 };
+    }
+
+    relations[req.params.from][req.params.to].type = type;
+    relations[req.params.to][req.params.from].type = type;
+
+    fs.writeFileSync(RELATIONS_FILE, JSON.stringify(relations, null, 2));
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── OpenClaw Control ──────────────────────────────────────────────────────
+
+// POST /api/openclaw/restart - Restart OpenClaw
+app.post('/api/openclaw/restart', (req, res) => {
+  exec('openclaw restart 2>&1', { timeout: 30000 }, (err, stdout) => {
+    res.json({ success: !err, output: stdout || '', error: err?.message });
+  });
+});
+
+// GET /api/openclaw/status - Get OpenClaw status
+app.get('/api/openclaw/status', (req, res) => {
+  exec('openclaw status 2>&1', { timeout: 5000 }, (err, stdout) => {
+    const running = !err && stdout.includes('running');
+    res.json({
+      running,
+      output: stdout || '',
+      error: err?.message
+    });
+  });
+});
+
 // ─── Health ────────────────────────────────────────────────────────────────
+
+// GET /api/autostart/status - Check autostart status
+app.get('/api/autostart/status', (req, res) => {
+  const plistPath = path.join(os.homedir(), 'Library', 'LaunchAgents', 'com.god4agent.app.plist');
+  const enabled = fs.existsSync(plistPath);
+  res.json({ enabled, plistPath });
+});
+
+// POST /api/autostart/enable - Enable autostart
+app.post('/api/autostart/enable', (req, res) => {
+  try {
+    const scriptPath = path.join(__dirname, '..', 'start.sh');
+    const logPath = path.join(os.homedir(), 'Library', 'Logs', 'god4agent.log');
+    const plistPath = path.join(os.homedir(), 'Library', 'LaunchAgents', 'com.god4agent.app.plist');
+
+    const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.god4agent.app</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>${scriptPath}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <false/>
+  <key>StandardOutPath</key>
+  <string>${logPath}</string>
+  <key>StandardErrorPath</key>
+  <string>${logPath}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+</dict>
+</plist>`;
+
+    fs.writeFileSync(plistPath, plist, 'utf8');
+    exec(`launchctl load "${plistPath}" 2>&1`, { timeout: 5000 }, (err, stdout) => {
+      res.json({ success: !err, output: stdout || '', plistPath });
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/autostart/disable - Disable autostart
+app.post('/api/autostart/disable', (req, res) => {
+  const plistPath = path.join(os.homedir(), 'Library', 'LaunchAgents', 'com.god4agent.app.plist');
+  if (!fs.existsSync(plistPath)) {
+    return res.json({ success: true, message: 'Not installed' });
+  }
+  exec(`launchctl unload "${plistPath}" 2>&1`, { timeout: 5000 }, (err, stdout) => {
+    try { fs.unlinkSync(plistPath); } catch {}
+    res.json({ success: !err, output: stdout || '' });
+  });
+});
 
 app.get('/api/health', (req, res) => {
   let openclawVersion = 'unknown';
@@ -598,5 +911,14 @@ app.listen(PORT, () => {
   console.log(`  DELETE /api/skills/:name`);
   console.log(`  GET  /api/config`);
   console.log(`  GET  /api/logs?lines=100`);
-  console.log(`  GET  /api/sessions\n`);
+  console.log(`  GET  /api/sessions`);
+  console.log(`  GET  /api/messages`);
+  console.log(`  POST /api/messages/broadcast`);
+  console.log(`  POST /api/messages/direct`);
+  console.log(`  GET  /api/relations`);
+  console.log(`  POST /api/openclaw/restart`);
+  console.log(`  GET  /api/openclaw/status`);
+  console.log(`  GET  /api/autostart/status`);
+  console.log(`  POST /api/autostart/enable`);
+  console.log(`  POST /api/autostart/disable\n`);
 });
