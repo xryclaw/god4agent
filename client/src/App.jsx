@@ -5,6 +5,8 @@ import SkillManager from './components/SkillManager.jsx';
 import LogViewer from './components/LogViewer.jsx';
 import AgentCommunication from './components/AgentCommunication.jsx';
 import SystemControl from './components/SystemControl.jsx';
+import DocBrowser from './components/DocBrowser.jsx';
+import TestRunner from './components/TestRunner.jsx';
 
 const NAV_ITEMS = [
   { id: 'agents', label: 'Agents', icon: '🤖' },
@@ -12,6 +14,8 @@ const NAV_ITEMS = [
   { id: 'cron', label: 'Cron 任务', icon: '⏰' },
   { id: 'skills', label: '技能', icon: '🧩' },
   { id: 'logs', label: '日志', icon: '📋' },
+  { id: 'docs', label: '文档', icon: '📚' },
+  { id: 'tests', label: '测试', icon: '🧪' },
   { id: 'system', label: '系统', icon: '⚙️' },
 ];
 
@@ -116,6 +120,8 @@ export default function App() {
           {page === 'cron' && <CronJobs />}
           {page === 'skills' && <SkillManager />}
           {page === 'logs' && <LogViewer />}
+          {page === 'docs' && <DocBrowser />}
+          {page === 'tests' && <TestRunner />}
           {page === 'system' && <SystemControl />}
         </main>
       </div>

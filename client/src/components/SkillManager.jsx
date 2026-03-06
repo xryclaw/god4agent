@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import SkillDetail from './SkillDetail.jsx';
 
 function Toggle({ enabled, onChange, disabled }) {
   return (
@@ -30,7 +31,7 @@ function Toggle({ enabled, onChange, disabled }) {
   );
 }
 
-function SkillCard({ skill, onDelete }) {
+function SkillCard({ skill, onDelete, onClick }) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -62,7 +63,8 @@ function SkillCard({ skill, onDelete }) {
 
   return (
     <div
-      className="rounded-xl p-5 flex flex-col gap-3 transition-all"
+      onClick={onClick}
+      className="rounded-xl p-5 flex flex-col gap-3 transition-all cursor-pointer hover:border-accent"
       style={{
         background: '#1a1d27',
         border: '1px solid #2a2d3a',
@@ -149,6 +151,7 @@ export default function SkillManager() {
   const handleDelete = (name) => {
     setSkills(s => s.filter(sk => sk.name !== name));
   };
+  const [selectedSkill, setSelectedSkill] = useState(null);
 
   // Parse clawhub search output into skill list
   const parseSearchOutput = (output) => {
@@ -435,9 +438,18 @@ export default function SkillManager() {
 
       <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
         {filtered.map(skill => (
-          <SkillCard key={`${skill.source}-${skill.name}`} skill={skill} onDelete={handleDelete} />
+          <SkillCard
+            key={`${skill.source}-${skill.name}`}
+            skill={skill}
+            onDelete={handleDelete}
+            onClick={() => setSelectedSkill(skill)}
+          />
         ))}
       </div>
+
+      {selectedSkill && (
+        <SkillDetail skill={selectedSkill} onClose={() => setSelectedSkill(null)} />
+      )}
     </div>
   );
 }

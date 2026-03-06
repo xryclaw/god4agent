@@ -26,12 +26,6 @@ if (!fs.existsSync(MESSAGES_DIR)) {
 app.use(cors());
 app.use(express.json());
 
-// Serve static files from client/dist in production
-const clientDist = path.join(__dirname, '..', 'client', 'dist');
-if (fs.existsSync(clientDist)) {
-  app.use(express.static(clientDist));
-}
-
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
 function safeReadJSON(filePath) {
@@ -422,6 +416,80 @@ app.get('/api/skills', (req, res) => {
     const shared = listSkillsFromDir(SKILLS_DIR).map(s => ({ ...s, source: 'shared' }));
     const workspace = listSkillsFromDir(WORKSPACE_SKILLS_DIR).map(s => ({ ...s, source: 'workspace' }));
     res.json([...shared, ...workspace]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/skills/:name/content - Get SKILL.md content
+app.get('/api/skills/:name/content', (req, res) => {
+  try {
+    const { name } = req.params;
+    const paths = [
+      path.join(SKILLS_DIR, name, 'SKILL.md'),
+      path.join(WORKSPACE_SKILLS_DIR, name, 'SKILL.md'),
+    ];
+    for (const skillPath of paths) {
+      if (fs.existsSync(skillPath)) {
+        const content = safeReadFile(skillPath);
+        return res.json({ name, path: skillPath, content: content || '' });
+      }
+    }
+    res.status(404).json({ error: 'Skill not found' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/skills/:name/files - List all files in skill directory
+app.get('/api/skills/:name/files', (req, res) => {
+  try {
+    const { name } = req.params;
+    const skillDirs = [path.join(SKILLS_DIR, name), path.join(WORKSPACE_SKILLS_DIR, name)];
+    for (const skillDir of skillDirs) {
+      if (fs.existsSync(skillDir)) {
+        const files = [];
+        function scanDir(dir, baseDir) {
+          for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const fullPath = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+              scanDir(fullPath, baseDir);
+            } else {
+              const stat = fs.statSync(fullPath);
+              files.push({ name: entry.name, path: fullPath, relPath: fullPath.replace(baseDir + '/', ''), size: stat.size, modified: stat.mtime.toISOString() });
+            }
+          }
+        }
+        scanDir(skillDir, skillDir);
+        files.sort((a, b) => (a.name === 'SKILL.md' ? -1 : b.name === 'SKILL.md' ? 1 : a.name.localeCompare(b.name)));
+        return res.json(files);
+      }
+    }
+    res.status(404).json({ error: 'Skill not found' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/skills/:name/file - Get specific file content
+app.get('/api/skills/:name/file', (req, res) => {
+  try {
+    const { name } = req.params;
+    const { path: filePath } = req.query;
+    if (!filePath) return res.status(400).json({ error: 'path parameter required' });
+    const resolvedPath = path.resolve(filePath);
+    const skillDirs = [path.join(SKILLS_DIR, name), path.join(WORKSPACE_SKILLS_DIR, name)];
+    let isValid = false;
+    for (const skillDir of skillDirs) {
+      if (fs.existsSync(skillDir) && resolvedPath.startsWith(path.resolve(skillDir))) {
+        isValid = true; break;
+      }
+    }
+    if (!isValid) return res.status(403).json({ error: 'Access denied' });
+    if (!fs.existsSync(resolvedPath)) return res.status(404).json({ error: 'File not found' });
+    const content = safeReadFile(resolvedPath);
+    const stat = fs.statSync(resolvedPath);
+    res.json({ name: path.basename(resolvedPath), path: resolvedPath, content: content || '', size: stat.size, modified: stat.mtime.toISOString() });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -864,6 +932,13 @@ app.get('/api/health', (req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+// ─── Static Files (after API routes) ───────────────────────────────────────
+
+const clientDist = path.join(__dirname, '..', 'client', 'dist');
+if (fs.existsSync(clientDist)) {
+  app.use(express.static(clientDist));
+}
 
 // ─── SPA fallback ──────────────────────────────────────────────────────────
 
